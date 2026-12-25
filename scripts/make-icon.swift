@@ -1,4 +1,4 @@
-// Draws the app icon: the # of Markdown with dots in orbit around it, hotter as they come closer.
+// Draws the app icon: a sheet with dots in orbit around it, hotter as they come closer.
 // Usage: swift scripts/make-icon.swift Resources/AppIcon.icns [docs/icon.png]
 import AppKit
 
@@ -33,7 +33,7 @@ func draw(_ pixels: Int) -> Data {
             let x = 335 * cos(angle), y = 138 * sin(angle)
             let center = CGPoint(x: 512 + x * cos(tilt) - y * sin(tilt), y: 512 + x * sin(tilt) + y * cos(tilt))
             let radius = (12 + 27 * near) * (count == 18 ? 1 : count == 14 ? 1.35 : 1.6)
-            // A dark rim keeps the dots apart from the # they pass over.
+            // A dark rim keeps the dots apart from the sheet they pass over.
             if isFront {
                 let rim = radius + 13
                 context.setFillColor(color(0x20262F))
@@ -44,17 +44,37 @@ func draw(_ pixels: Int) -> Data {
         }
     }
     ring(isFront: false)
-    let mark = CGMutablePath()
-    let bar: CGFloat = 74, half: CGFloat = 208, gap: CGFloat = 84
-    for side in [-gap, gap] {
-        mark.addRoundedRect(in: CGRect(x: side - bar / 2, y: -half, width: bar, height: half * 2), cornerWidth: bar / 2, cornerHeight: bar / 2)
-        mark.addRoundedRect(in: CGRect(x: -half, y: side - bar / 2, width: half * 2, height: bar), cornerWidth: bar / 2, cornerHeight: bar / 2)
-    }
+    let left: CGFloat = -152, right: CGFloat = 152, top: CGFloat = 214, bottom: CGFloat = -214, fold: CGFloat = 104, round: CGFloat = 46
     context.saveGState()
-    context.concatenate(CGAffineTransform(a: 1, b: 0, c: 0.16, d: 1, tx: 512, ty: 512))
-    context.addPath(mark)
+    context.concatenate(CGAffineTransform(a: 1, b: 0, c: 0.1, d: 1, tx: 512, ty: 512))
+    let sheet = CGMutablePath()
+    sheet.move(to: CGPoint(x: left + round, y: top))
+    sheet.addLine(to: CGPoint(x: right - fold, y: top))
+    sheet.addLine(to: CGPoint(x: right, y: top - fold))
+    sheet.addArc(tangent1End: CGPoint(x: right, y: bottom), tangent2End: CGPoint(x: left, y: bottom), radius: round)
+    sheet.addArc(tangent1End: CGPoint(x: left, y: bottom), tangent2End: CGPoint(x: left, y: top), radius: round)
+    sheet.addArc(tangent1End: CGPoint(x: left, y: top), tangent2End: CGPoint(x: right, y: top), radius: round)
+    sheet.closeSubpath()
+    context.addPath(sheet)
     context.setFillColor(color(0xFFFFFF))
-    context.fillPath(using: .winding)
+    context.fillPath()
+    // The folded corner.
+    let corner = CGMutablePath()
+    corner.move(to: CGPoint(x: right - fold, y: top))
+    corner.addArc(tangent1End: CGPoint(x: right - fold, y: top - fold), tangent2End: CGPoint(x: right, y: top - fold), radius: 34)
+    corner.addLine(to: CGPoint(x: right, y: top - fold))
+    corner.closeSubpath()
+    context.addPath(corner)
+    context.setFillColor(color(0xBFC6D2))
+    context.fillPath()
+    // Two lines of text, where there is room for them.
+    if pixels > 64 {
+        context.setFillColor(color(0x20262F))
+        for (y, width) in [(CGFloat(82), CGFloat(120)), (CGFloat(14), CGFloat(190))] {
+            context.addPath(CGPath(roundedRect: CGRect(x: left + 54, y: y, width: width, height: 34), cornerWidth: 17, cornerHeight: 17, transform: nil))
+        }
+        context.fillPath()
+    }
     context.restoreGState()
     ring(isFront: true)
     return NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!

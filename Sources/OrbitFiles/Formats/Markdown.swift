@@ -2,7 +2,7 @@ import Foundation
 
 /// Markdown to HTML, with the parser that comes with macOS (GitHub Flavored Markdown).
 /// Alerts, tasks and code colors are up to the page, in page.js.
-struct Markdown {
+nonisolated struct Markdown {
     private var html = ""
     private var open: [PresentationIntent.IntentType] = []
     private var link: URL?
@@ -10,7 +10,7 @@ struct Markdown {
     private var nextCell = 0
 
     static func html(from source: String) -> String {
-        let (properties, body) = splitFrontMatter(source.replacing("\r\n", with: "\n"))
+        let (properties, body) = splitFrontMatter(String(source.trimmingPrefix("\u{FEFF}")).replacing("\r\n", with: "\n"))
         let (text, notes) = prepare(body)
         var writer = Markdown()
         writer.write(properties)
@@ -97,7 +97,7 @@ struct Markdown {
         return (text.joined(separator: "\n"), order.map { definitions[$0]! })
     }
 
-    private static func escape(_ text: some StringProtocol) -> String {
+    static func escape(_ text: some StringProtocol) -> String {
         String(text).replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;").replacing("\"", with: "&quot;")
     }
 

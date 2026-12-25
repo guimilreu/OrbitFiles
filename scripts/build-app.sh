@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds OrbitMarkdown.app into build/.
+# Builds OrbitFiles.app into build/.
 # Usage: scripts/build-app.sh [version]
 #   ARCHS="arm64"            builds for one architecture only (default: arm64 and x86_64)
 #   SIGN_IDENTITY="name"     signs with a certificate (default: local signature, no certificate)
@@ -8,14 +8,14 @@ cd "$(dirname "$0")/.."
 
 version="${1:-$(git describe --tags --abbrev=0 2>/dev/null || echo 0.1.0)}"
 version="${version#v}"
-app="build/OrbitMarkdown.app"
+app="build/OrbitFiles.app"
 
 flags=(-c release)
 for arch in ${ARCHS:-arm64 x86_64}; do flags+=(--arch "$arch"); done
-swift build "${flags[@]}" --product OrbitMarkdown
-binary="$(swift build "${flags[@]}" --show-bin-path)/OrbitMarkdown"
+swift build "${flags[@]}" --product OrbitFiles
+binary="$(swift build "${flags[@]}" --show-bin-path)/OrbitFiles"
 
-rm -rf "build/OrbitMarkdown.app"
+rm -rf "build/OrbitFiles.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"

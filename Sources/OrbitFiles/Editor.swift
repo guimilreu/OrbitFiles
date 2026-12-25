@@ -1,13 +1,17 @@
 import AppKit
 import SwiftUI
 
-/// The Markdown source, with its marks in color.
+/// The source of a file, with its marks in color.
 final class Editor: NSScrollView, NSTextViewDelegate {
     var onChange: ((String) -> Void)?
     var onScroll: ((Double) -> Void)?
     let input = SourceView(frame: CGRect(x: 0, y: 0, width: 500, height: 700))
 
-    init() {
+    private let rules: [Rule]
+
+    init(kind: Kind, language: String) {
+        rules = kind == .markdown ? Self.markdown : Self.code(language)
+        input.helpsWithMarkdown = kind == .markdown
         super.init(frame: CGRect(x: 0, y: 0, width: 500, height: 700))
         drawsBackground = false
         hasVerticalScroller = true
@@ -83,11 +87,12 @@ final class Editor: NSScrollView, NSTextViewDelegate {
     private static let code: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(Palette.code)]
     private static let soft: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor(Palette.soft)]
 
-    private static func rule(_ pattern: String, _ styles: [NSAttributedString.Key: Any]...) -> (NSRegularExpression, [[NSAttributedString.Key: Any]]) {
+    private typealias Rule = (NSRegularExpression, [[NSAttributedString.Key: Any]])
+    private static func rule(_ pattern: String, _ styles: [NSAttributedString.Key: Any]...) -> Rule {
         (try! NSRegularExpression(pattern: pattern, options: .anchorsMatchLines), styles)
     }
     /// The first style is for the whole match and the others for its groups. Later rules win, so code comes last.
-    private static let rules = [
+    private static let markdown = [
         rule(#"^(#{1,6})[ \t].*$"#, ink, mark),
         rule(#"(\*\*|__)(?=\S)(.+?)(?<=\S)\1"#, ink, mark),
         rule(#"^[ \t]*([-*+]|\d+[.)])[ \t]+(\[[ xX]\])?"#, [:], mark, mark),
@@ -99,6 +104,18 @@ final class Editor: NSScrollView, NSTextViewDelegate {
         rule(#"^[ \t]*(```+|~~~+)[\s\S]*?(?:^[ \t]*\1[ \t]*$|\z)"#, code)
     ]
 
+    private static func code(_ language: String) -> [Rule] {
+        let number = rule(#"\b\d[\w.]*"#, [.foregroundColor: NSColor(Palette.number)])
+        if ["csv", "tsv", "tab"].contains(language) { return [number, rule("[,;\t|]", mark)] }
+        if ["txt", "log", ""].contains(language) { return [] }
+        let string = rule(#""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"#, code)
+        if ["json", "geojson", "webmanifest"].contains(language) { return [rule(#"\b(true|false|null)\b"#, mark), number, string, rule(#""(?:\\.|[^"\\\n])*"(?=\s*:)"#, ink)] }
+        if ["svg", "xml", "html", "htm", "plist", "vue"].contains(language) { return [rule(#"</?[\w:-]+|/?>"#, mark), string, rule(#"<!--[\s\S]*?-->"#, soft)] }
+        let isHash = ["py", "rb", "sh", "bash", "zsh", "yaml", "yml", "toml", "ini", "conf", "dockerfile", "makefile", "r", "pl", "ex", "exs", "nix", "env", "gitignore"].contains(language)
+        let keys = isHash ? rule(#"^[ \t-]*([\w.-]+)[ \t]*[:=]"#, [:], ink) : rule(#"\b([A-Za-z_]\w*)(?=\()"#, ink)
+        return [keys, number, string, rule(isHash ? #"(?<!\S)#.*$"# : language == "sql" || language == "lua" ? "--.*$" : #"(?<!:)//.*$|/\*[\s\S]*?\*/"#, soft)]
+    }
+
     private func paint() {
         guard let storage = input.textStorage else { return }
         let all = NSRange(location: 0, length: storage.length)
@@ -107,7 +124,7 @@ final class Editor: NSScrollView, NSTextViewDelegate {
         // A huge file stays plain, so that typing in it stays quick.
         if storage.length < 300_000 {
             let text = storage.string
-            for (pattern, styles) in Self.rules {
+            for (pattern, styles) in rules {
                 pattern.enumerateMatches(in: text, range: all) { match, _, _ in
                     guard let match else { return }
                     for (group, style) in styles.enumerated() where match.range(at: group).length > 0 { storage.addAttributes(style, range: match.range(at: group)) }
@@ -121,6 +138,8 @@ final class Editor: NSScrollView, NSTextViewDelegate {
 
 /// Typing help: lists continue by themselves and the usual shortcuts wrap the selection.
 final class SourceView: NSTextView {
+    var helpsWithMarkdown = true
+
     private func replace(_ range: NSRange, with text: String, select: NSRange) {
         guard shouldChangeText(in: range, replacementString: text) else { return }
         textStorage?.replaceCharacters(in: range, with: text)
@@ -133,6 +152,10 @@ final class SourceView: NSTextView {
         let text = string as NSString, caret = selectedRange()
         let line = text.lineRange(for: NSRange(location: caret.location, length: 0))
         let before = text.substring(with: NSRange(location: line.location, length: caret.location - line.location))
+        guard helpsWithMarkdown else {
+            // Code keeps the indent of the line above.
+            return insertText("\n" + before.prefix { $0 == " " || $0 == "\t" }, replacementRange: caret)
+        }
         guard caret.length == 0, let match = before.prefixMatch(of: /([ \t]*)((?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|(?:>[ \t]?)+)/) else { return super.insertNewline(sender) }
         // Enter on an empty item ends the list.
         if match.0.count == before.count {
@@ -151,6 +174,11 @@ final class SourceView: NSTextView {
             return replace(outer, with: text.substring(with: range), select: NSRange(location: outer.location, length: range.length))
         }
         replace(range, with: mark + text.substring(with: range) + mark, select: NSRange(location: range.location + size, length: range.length))
+    }
+
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let isFormat = [#selector(makeBold), #selector(makeItalic), #selector(makeCode), #selector(makeLink)].contains(item.action)
+        return isFormat ? helpsWithMarkdown : super.validateMenuItem(item)
     }
 
     @objc func makeBold(_ sender: Any?) { wrap("**") }

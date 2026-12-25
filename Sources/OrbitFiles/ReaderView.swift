@@ -10,15 +10,20 @@ struct ReaderView: View {
             Bar(reader: reader).frame(height: 56)
             if let page = reader.current {
                 HStack(spacing: 0) {
-                    if page.isEditing {
+                    if let failure = page.failure {
+                        Text(failure).font(.wide(20, .heavy)).foregroundStyle(Palette.soft).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if let paper = page.paper {
+                        PaperScreen(paper: paper)
+                    } else if page.isEditing {
                         Host(view: page.editor, takesFocus: true)
                             .background(Palette.mist)
                             .clipShape(.rect(cornerRadius: 32, style: .continuous))
                             .padding([.leading, .bottom], 14)
+                            .padding(.trailing, page.kind.showsPageBesideSource ? 0 : 14)
                             .padding(.top, 4)
                             .transition(.move(edge: .leading).combined(with: .opacity))
                     }
-                    Host(view: page.view, takesFocus: !page.isEditing)
+                    if page.paper == nil, !page.isEditing || page.kind.showsPageBesideSource { Host(view: page.view, takesFocus: !page.isEditing) }
                 }
                 .animation(.liquid, value: page.isEditing)
             } else {
@@ -43,7 +48,7 @@ struct ReaderView: View {
 }
 
 /// Swaps the view without making it again: each one keeps its scroll position.
-private struct Host: NSViewRepresentable {
+struct Host: NSViewRepresentable {
     let view: NSView
     let takesFocus: Bool
 
@@ -76,11 +81,19 @@ private struct Bar: View {
                     if page.isDirty {
                         Button("Save") { reader.save(page) }.buttonStyle(Pill(tone: .hot)).transition(.scale(scale: 0.6).combined(with: .opacity))
                     }
-                    tool(page.isEditing ? "eye.fill" : "pencil", page.isEditing ? "Read" : "Edit") { page.isEditing.toggle() }
+                    if let paper = page.paper, paper.canMark {
+                        Group {
+                            tool("highlighter", "Highlight the selected text") { paper.highlight() }
+                            tool("note.text.badge.plus", "Write a note on the selected text") { paper.highlight(withNote: true) }
+                        }
+                        .disabled(!paper.hasSelection)
+                        .opacity(paper.hasSelection ? 1 : 0.45)
+                    }
+                    if page.kind.hasSource { tool(page.isEditing ? "eye.fill" : "pencil", page.isEditing ? "Read" : "Edit the source") { page.isEditing.toggle() } }
                     if reader.isFinding { FindField(reader: reader).transition(.scale(scale: 0.6, anchor: .trailing).combined(with: .opacity)) } else {
                         tool("magnifyingglass", "Find") { reader.beginFind() }
                     }
-                    tool("list.bullet", "Contents") { page.call("toggleContents()") }
+                    tool("list.bullet", "Contents") { page.toggleContents() }
                 }
                 tool(scheme == .dark ? "sun.max.fill" : "moon.fill", "Switch light and dark") { reader.look = scheme == .dark ? .light : .dark }
             }
@@ -100,13 +113,20 @@ private struct Bar: View {
     }
 
     private var tabs: some View {
+        HStack(spacing: 6) {
+            files
+            if !reader.pages.isEmpty { tool("plus", "Open file") { reader.openPanel() } }
+        }
+    }
+
+    private var files: some View {
         ViewThatFits(in: .horizontal) {
             row
             ScrollViewReader { scroll in
                 ScrollView(.horizontal) { row }
                     .scrollIndicators(.never)
                     .clipShape(.capsule)
-                    .onChange(of: reader.current?.id, initial: true) { _, id in withAnimation(.liquid) { scroll.scrollTo(id) } }
+                    .onChange(of: reader.current?.id, initial: true) { _, id in DispatchQueue.main.async { withAnimation(.liquid) { scroll.scrollTo(id, anchor: .center) } } }
             }
         }
     }
@@ -114,17 +134,16 @@ private struct Bar: View {
     private var row: some View {
         HStack(spacing: 6) {
             ForEach(reader.pages) { page in
-                Tab(name: reader.name(of: page), path: page.url?.path ?? "Not saved yet", isDirty: page.isDirty, isOn: page === reader.current, mark: mark, select: { reader.select(page) }, close: { reader.close(page) })
+                Tab(name: reader.name(of: page), kind: page.kind, path: page.url?.path ?? "Not saved yet", isDirty: page.isDirty, isOn: page === reader.current, mark: mark, select: { reader.select(page) }, close: { reader.close(page) })
                     .id(page.id)
                     .transition(.scale(scale: 0.7).combined(with: .opacity))
             }
-            if !reader.pages.isEmpty { tool("plus", "Open file") { reader.openPanel() } }
         }
     }
 }
 
 private struct Tab: View {
-    let name: String, path: String
+    let name: String, kind: Kind, path: String
     let isDirty: Bool, isOn: Bool
     let mark: Namespace.ID
     let select: () -> Void, close: () -> Void
@@ -133,7 +152,7 @@ private struct Tab: View {
     var body: some View {
         Button(action: select) {
             HStack(spacing: 8) {
-                Image(systemName: "number").font(.system(size: 12, weight: .heavy)).foregroundStyle(isOn ? Palette.hotOnInk : Palette.soft)
+                Image(systemName: kind.symbol).font(.system(size: 12, weight: .heavy)).foregroundStyle(isOn ? kind.color : Palette.soft)
                 Text(name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 190).fixedSize()
             }
             .padding(.leading, 15)

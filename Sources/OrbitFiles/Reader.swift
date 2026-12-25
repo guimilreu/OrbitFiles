@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
     private(set) var current: Page?
     private(set) var recents: [URL] = []
     var look: Look { didSet { store.set(look.rawValue, forKey: "look"); applyLook() } }
-    var zoom: Double { didSet { store.set(zoom, forKey: "zoom"); pages.forEach { $0.view.pageZoom = zoom } } }
+    var zoom: Double { didSet { store.set(zoom, forKey: "zoom"); pages.filter { !$0.hasOwnZoom }.forEach { $0.zoom(to: zoom) } } }
 
     private(set) var isFinding = false
     var query = "" { didSet { if query != oldValue { find() } } }
@@ -25,8 +25,6 @@ import UniformTypeIdentifiers
         applyLook()
     }
 
-    static func canOpen(_ url: URL) -> Bool { ["md", "markdown", "mdown", "mkd", "txt"].contains(url.pathExtension.lowercased()) }
-
     // MARK: Files
 
     func open(_ url: URL, at anchor: String? = nil) {
@@ -36,9 +34,18 @@ import UniformTypeIdentifiers
             if let anchor { page.jump(to: anchor) }
             return
         }
-        guard Self.canOpen(url), FileManager.default.isReadableFile(atPath: url.path) else { return NSSound.beep() }
-        add(Page(url: url, anchor: anchor))
+        guard let kind = Kind(url), FileManager.default.isReadableFile(atPath: url.path) else { return refuse(url, "OrbitFiles doesn't know this kind of file.") }
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        if kind.hasSource, size > 60_000_000 { return refuse(url, "It is too big to open as text.") }
+        add(Page(url: url, kind: kind, anchor: anchor))
         remember(url)
+    }
+
+    private func refuse(_ url: URL, _ reason: String) {
+        let alert = NSAlert()
+        alert.messageText = "“\(url.lastPathComponent)” can't be opened"
+        alert.informativeText = reason
+        alert.runModal()
     }
 
     func create() {
@@ -48,7 +55,7 @@ import UniformTypeIdentifiers
     }
 
     private func add(_ page: Page) {
-        page.view.pageZoom = zoom
+        if !page.hasOwnZoom { page.zoom(to: zoom) }
         page.onOpen = { [weak self] in self?.open($0, at: $1) }
         pages.append(page)
         select(page)
@@ -56,7 +63,6 @@ import UniformTypeIdentifiers
 
     func openPanel() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [Self.markdown, .plainText]
         panel.allowsMultipleSelection = true
         if panel.runModal() == .OK { panel.urls.forEach { open($0) } }
     }
@@ -129,7 +135,11 @@ import UniformTypeIdentifiers
         }
     }
 
-    func resize(_ factor: Double) { zoom = min(2.5, max(0.6, zoom * factor)) }
+    /// Nil goes back to the original size.
+    func resize(_ factor: Double?) {
+        if let page = current, page.hasOwnZoom { return page.zoom(to: factor.map { page.ownZoom * $0 } ?? 1) }
+        zoom = factor.map { min(2.5, max(0.6, zoom * $0)) } ?? 1
+    }
 
     // MARK: Search
 
@@ -143,9 +153,9 @@ import UniformTypeIdentifiers
         query = ""
     }
 
-    private func find() { current?.call("find(query)", ["query": query]) { [weak self] in self?.show($0) } }
+    private func find() { current?.find(query) { [weak self] in self?.show($0) } }
 
-    func findNext(_ offset: Int) { current?.call("findNext(offset)", ["offset": offset]) { [weak self] in self?.show($0) } }
+    func findNext(_ offset: Int) { current?.findNext(offset) { [weak self] in self?.show($0) } }
 
     private func show(_ result: Any?) {
         guard let numbers = result as? [Int], numbers.count == 2 else { return }

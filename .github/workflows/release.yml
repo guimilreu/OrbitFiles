@@ -18,7 +18,7 @@ jobs:
           fetch-depth: 0
       - run: swift test
       - run: scripts/build-app.sh "$GITHUB_REF_NAME"
-      - run: ditto -c -k --keepParent build/OrbitMarkdown.app OrbitMarkdown.zip
-      - run: gh release create "$GITHUB_REF_NAME" OrbitMarkdown.zip --generate-notes
+      - run: ditto -c -k --keepParent build/OrbitFiles.app OrbitFiles.zip
+      - run: gh release create "$GITHUB_REF_NAME" OrbitFiles.zip --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

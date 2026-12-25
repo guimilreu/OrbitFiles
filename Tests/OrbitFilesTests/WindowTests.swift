@@ -1,7 +1,8 @@
 import AppKit
+import PDFKit
 import Testing
 import WebKit
-@testable import OrbitMarkdown
+@testable import OrbitFiles
 
 /// The whole app, with the real page in WebKit.
 @Suite(.serialized) struct WindowTests {
@@ -36,10 +37,10 @@ import WebKit
         Issue.record("never true: \(code)")
     }
 
-    private func open(_ text: String, name: String = "test") throws -> Page {
+    private func open(_ text: String, name: String = "test.md") throws -> Page {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appending(path: name + ".md")
+        let file = folder.appending(path: name)
         try text.write(to: file, atomically: true, encoding: .utf8)
         reader.open(file)
         return try #require(reader.current)
@@ -141,5 +142,98 @@ import WebKit
         }
         try await Task.sleep(for: .milliseconds(300))
         #expect(reader.look == .dark)
+    }
+
+    @Test func cellsAreEditedUndoneAndSaved() async throws {
+        let page = try open("name,total\nB,2\nA,10\n", name: "t.csv")
+        defer { reader.close(page) }
+        try await wait(page, until: "document.querySelectorAll('.row').length === 2")
+        // Sorting is only for the eyes: the file keeps its order.
+        _ = await ask(page, "document.querySelectorAll('.head button')[0].click()")
+        #expect(await ask(page, "document.querySelector('.row span:nth-child(2)').textContent") as? String == "A")
+        _ = await ask(page, "(choose(0, 1), writeCell('1,5'), grid.input.blur())")
+        for _ in 0..<50 where !page.isDirty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(page.text == "name,total\nB,2\nA,\"1,5\"\n")
+        #expect(page.undo())
+        #expect(page.text == "name,total\nB,2\nA,10\n" && !page.isDirty)
+        #expect(page.redo())
+        #expect(reader.save(page))
+        #expect(try String(contentsOf: #require(page.url), encoding: .utf8) == "name,total\nB,2\nA,\"1,5\"\n")
+    }
+
+    @Test func longTablesOnlyDrawWhatIsSeen() async throws {
+        let page = try open("n\n" + (0..<50_000).map { "v\($0)" }.joined(separator: "\n"), name: "long.csv")
+        defer { reader.close(page) }
+        try await wait(page, until: "document.querySelectorAll('.row').length > 5")
+        #expect(await ask(page, "document.querySelectorAll('.row').length < 80") as? Bool == true)
+        #expect(await ask(page, "(choose(49999, 0), cellAt(grid.at).textContent)") as? String == "v49999")
+        #expect(await ask(page, "find('v4999')") as? [Int] == [11, 50_000])
+    }
+
+    @Test func jsonKeepsNumbersAndShowsMistakes() async throws {
+        let page = try open(#"{"id": 12345678901234567890, "deep": [{"a": {"b": "needle"}}]}"#, name: "t.json")
+        defer { reader.close(page) }
+        try await wait(page, until: "!!document.querySelector('.tree')")
+        #expect(await ask(page, "document.querySelector('.tree .n').textContent") as? String == "12345678901234567890")
+        #expect(await ask(page, "find('needle')") as? [Int] == [1, 1])
+        try "{\n\"a\": 1,\n}".write(to: #require(page.url), atomically: true, encoding: .utf8)
+        try await wait(page, until: "document.querySelector('.alert')?.textContent.includes('line 3') === true")
+    }
+
+    @Test func pdfMarksAreSaved() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
+        let text = NSTextView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+        text.string = "The tide moves the coast"
+        try text.dataWithPDF(inside: text.bounds).write(to: file)
+        reader.open(file)
+        let page = try #require(reader.current), paper = try #require(page.paper)
+        defer { reader.close(page) }
+        #expect(paper.find("tide") == [1, 1])
+        paper.view.setCurrentSelection(paper.view.document?.findString("tide moves", withOptions: []).first, animate: false)
+        paper.highlight()
+        #expect(page.isDirty)
+        #expect(page.undo() && page.redo())
+        #expect(reader.save(page))
+        let marks = PDFDocument(url: file)?.page(at: 0)?.annotations ?? []
+        #expect(marks.count == 1 && marks[0].type == "Highlight" && marks[0].bounds.width > 20)
+    }
+
+    @Test func aDoubleClickWritesInACell() async throws {
+        let page = try open("name,total\nB,2\nA,10\n", name: "click.csv")
+        defer { reader.close(page) }
+        try await wait(page, until: "document.querySelectorAll('.row').length === 2")
+        _ = await ask(page, "['mousedown', 'dblclick'].forEach((type) => document.querySelector('.row span:nth-child(2)').dispatchEvent(new MouseEvent(type, { bubbles: true })))")
+        try await wait(page, until: "document.activeElement.tagName === 'TEXTAREA'")
+    }
+
+    /// A click stops the loop that is running, and the one outside belongs to the tests: this waits in a loop of its own.
+    private func spin(until isDone: () -> Bool) {
+        for _ in 0..<40 where !isDone() { RunLoop.main.run(mode: .default, before: .now + 0.05) }
+    }
+
+    @Test func aClickOnAHighlightOpensItsNote() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
+        let text = NSTextView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+        text.string = "The tide moves the coast"
+        try text.dataWithPDF(inside: text.bounds).write(to: file)
+        reader.open(file)
+        let page = try #require(reader.current), paper = try #require(page.paper)
+        try await Task.sleep(for: .milliseconds(500))
+        paper.view.setCurrentSelection(paper.view.document?.findString("tide moves", withOptions: []).first, animate: false)
+        paper.highlight()
+        let sheet = try #require(paper.view.document?.page(at: 0)), mark = try #require(sheet.annotations.first)
+        let box = paper.view.convert(mark.bounds, from: sheet)
+        let window = try #require(paper.view.window), place = paper.view.convert(CGPoint(x: box.midX, y: box.midY), to: nil)
+        let events = try [NSEvent.EventType.leftMouseDown, .leftMouseUp].map { type in
+            try #require(NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        NSApplication.shared.postEvent(events[1], atStart: false)
+        NSApplication.shared.sendEvent(events[0])
+        NSApplication.shared.sendEvent(events[1])
+        spin { paper.popover != nil }
+        #expect(paper.popover != nil)
+        paper.popover?.close()
+        #expect(reader.save(page))
+        reader.close(page)
     }
 }

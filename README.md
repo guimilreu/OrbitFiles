@@ -2,35 +2,52 @@
   <img src="docs/icon.png" width="128" alt="">
 </p>
 
-<h1 align="center">OrbitMarkdown</h1>
+<h1 align="center">OrbitFiles</h1>
 
-<p align="center">A Mac app that makes Markdown files beautiful to read, and quick to edit.</p>
+<p align="center">A Mac app that opens your files, makes them beautiful to read, and lets you edit many of them.</p>
 
-![A Markdown file open in the app, with its title, alerts and the strip of dots on the right edge](docs/read.png)
+![The welcome screen, with a sheet of paper drawn in hot dots and the text "Drop your files here"](docs/welcome.png)
 
-**Open a `.md` file and read it. Press ⌘E and write.**
+**Markdown, PDF, Excel, CSV, Word, books, images and code. One window, a tab for each file.**
 
 ## What you can do
 
 | | |
 | --- | --- |
-| ![](docs/edit.png) | ![](docs/table.png) |
-| **Edit with the page beside you.** The source is on the left and the page follows what you type. | **Read tables and code that look good.** Numbers line up, code has colors and a copy button. |
-| ![](docs/contents.png) | ![](docs/welcome.png) |
-| **See where you are.** The dots on the right edge heat up at your position. Rest the pointer there to see the headings, or click to go. | **Drop files anywhere.** Several files stay open in the same window. |
+| ![](docs/read.png) | ![](docs/edit.png) |
+| **Read Markdown like a finished page.** Tables, alerts, task lists, footnotes and code with colors. | **Edit with the page beside you.** The source is on the left and the page follows what you type. |
+| ![](docs/table.png) | ![](docs/excel.png) |
+| **Work on a CSV.** Sort, filter and search. Double-click a cell to change it: only its row is rewritten in the file. | **Look inside a spreadsheet.** Every sheet, with dates, currencies and percentages as Excel shows them. |
+| ![](docs/pdf.png) | ![](docs/code.png) |
+| **Mark a PDF.** Highlight text and leave notes. They are saved in the file, so other PDF apps show them too. | **Read code and data.** Colors for each language, and JSON as a tree that opens and closes. |
 
-It understands GitHub Flavored Markdown: tables, task lists, alerts, footnotes, front matter, strikethrough and the HTML that READMEs use. When another app changes the file, the page updates by itself. If you were editing, your text stays and the app asks before replacing anything.
+The dots on the right edge heat up at your position. Rest the pointer there to see the headings or pages, or click to go.
+
+| Files | Read | Change |
+| --- | --- | --- |
+| Markdown | ✓ | Text, with the page beside it |
+| CSV, TSV | ✓ | Cell by cell, or as text |
+| PDF | ✓ | Highlights and notes |
+| JSON, YAML, TOML, code, logs, plain text | ✓ | Text |
+| SVG | ✓ | Text, with the picture beside it |
+| PNG, JPEG, HEIC, GIF, WebP and other images | ✓ | |
+| Excel (`.xlsx`) | ✓ | |
+| Word (`.docx`, `.doc`), RTF, OpenDocument text (`.odt`) | ✓ | |
+| EPUB books, Jupyter notebooks (`.ipynb`) | ✓ | |
+
+When another app changes a file, the page updates by itself. If you were editing, your text stays and the app asks before replacing anything.
 
 | Shortcut | |
 | --- | --- |
 | ⌘E | Edit or read |
 | ⌘S | Save |
-| ⌘B, ⌘I, ⌘J, ⌘K | Bold, italic, code and link |
-| ⌘L | Contents |
+| ⌘Z, ⇧⌘Z | Undo, redo |
 | ⌘F, ⌘G | Find, find next |
-| ⌘+, ⌘– | Text size |
+| ⌘L | Contents |
+| ⌘+, ⌘– | Zoom |
 | ⌃⇥ | Next file |
 | ⌘P | Print, or save as PDF |
+| ⌘B, ⌘I, ⌘J, ⌘K | Bold, italic, code and link, in Markdown |
 
 ## Install
 
@@ -38,29 +55,32 @@ You need macOS 15 or later.
 
 ### Ready-made app
 
-1. Download `OrbitMarkdown.zip` from [Releases](https://github.com/guimilreu/OrbitMarkdown/releases) and drag the app to your Applications folder.
+1. Download `OrbitFiles.zip` from [Releases](https://github.com/guimilreu/OrbitFiles/releases) and drag the app to your Applications folder.
 2. Open the app. It isn't signed with a paid Apple certificate, so macOS blocks it the first time. Go to **System Settings → Privacy & Security** and click **Open Anyway**.
-3. To open every Markdown file with it, choose **OrbitMarkdown → Open all Markdown files with this app** in the menu bar.
+3. To always open a kind of file with it, open one and choose **OrbitFiles → Open All Files of This Kind with OrbitFiles** in the menu bar. The menu shows the kind of the file you have open.
 
 ### Build it yourself
 
 You need Xcode 26 or later.
 
 ```bash
-git clone https://github.com/guimilreu/OrbitMarkdown.git
-cd OrbitMarkdown
+git clone https://github.com/guimilreu/OrbitFiles.git
+cd OrbitFiles
 scripts/build-app.sh
-open build/OrbitMarkdown.app
+open build/OrbitFiles.app
 ```
 
 ## Privacy
 
 The app doesn't collect anything and has no account. It only uses the internet to load images that a file points to on the web.
 
-Files can't run anything: scripts, styles, forms and embedded pages inside them are blocked. A link to a local file that isn't Markdown is shown in the Finder and never opened.
+Files can't run anything: scripts, forms, embedded pages and macros inside them are ignored. A link to a local file of a kind the app doesn't read is shown in the Finder and never opened.
 
 ## Known limits
 
+- Excel, Word, RTF, OpenDocument, EPUB and notebook files are for reading only.
+- Word files take the app's typography, so page breaks, headers and columns are left out. Excel files show values, without charts or cell colors.
+- Books with copy protection don't open.
 - Mermaid diagrams and math formulas show up as code.
 - Saving is up to you, with ⌘S. The orange dot on a file means there are changes to save.
 
@@ -68,18 +88,19 @@ Files can't run anything: scripts, styles, forms and embedded pages inside them 
 
 | File | What's inside |
 | --- | --- |
-| `Sources/OrbitMarkdown/Markdown.swift` | Markdown to HTML, on top of the parser that comes with macOS. |
-| `Sources/OrbitMarkdown/Page.swift` | An open file: disk, reading view and what it may load. |
-| `Sources/OrbitMarkdown/Editor.swift` | The source editor. |
+| `Sources/OrbitFiles/Formats` | One reader for each kind of file. `Kind.swift` decides which one is used. |
+| `Sources/OrbitFiles/Page.swift` | An open file: disk, reading view, undo and what it may load. |
+| `Sources/OrbitFiles/Paper.swift` | The PDF view, with highlights and notes. |
+| `Sources/OrbitFiles/Editor.swift` | The source editor. |
 | `Resources/Page` | The style and the script of the page, and the fonts. |
 
 The project has no external dependencies.
 
 ```bash
-swift test    # Markdown, editing, saving and the real window
+swift test    # every format, editing, saving and the real window
 ```
 
-To ask for something or report a problem, open an [issue](https://github.com/guimilreu/OrbitMarkdown/issues).
+To ask for something or report a problem, open an [issue](https://github.com/guimilreu/OrbitFiles/issues).
 
 ## License
 

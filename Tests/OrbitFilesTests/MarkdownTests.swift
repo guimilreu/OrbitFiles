@@ -1,5 +1,5 @@
 import Testing
-@testable import OrbitMarkdown
+@testable import OrbitFiles
 
 struct MarkdownTests {
     @Test func blocksCloseInOrder() {
