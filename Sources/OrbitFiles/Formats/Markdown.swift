@@ -116,7 +116,8 @@ nonisolated struct Markdown {
             html += "<pre><code>\(Self.escape(source))</code></pre>"
             return
         }
-        for run in text.runs {
+        let runs = Array(text.runs)
+        for (index, run) in runs.enumerated() {
             let content = String(text[run.range].characters), style = run.inlinePresentationIntent ?? []
             enter(Array((run.presentationIntent?.components ?? []).reversed()))
             if style.contains(.blockHTML) { html += content; continue }
@@ -132,12 +133,20 @@ nonisolated struct Markdown {
                 html += content
             } else if style.contains(.lineBreak) {
                 html += "<br>"
+            } else if style.contains(.softBreak) {
+                // A line in the file is a line on the page, but badges stay side by side.
+                let isBetweenImages = index > 0 && index + 1 < runs.count && Self.isImage(runs[index - 1], in: text) && Self.isImage(runs[index + 1], in: text)
+                html += isBetweenImages || html.hasSuffix("<br>") || html.hasSuffix("<br/>") || html.hasSuffix("<br />") ? " " : "<br> "
             } else {
                 let tags = [(InlinePresentationIntent.stronglyEmphasized, "strong"), (.emphasized, "em"), (.strikethrough, "del"), (.code, "code")].filter { style.contains($0.0) }.map(\.1)
                 html += tags.map { "<\($0)>" }.joined() + Self.escape(content) + tags.reversed().map { "</\($0)>" }.joined()
             }
         }
         enter([])
+    }
+
+    private static func isImage(_ run: AttributedString.Runs.Run, in text: AttributedString) -> Bool {
+        run.imageURL != nil || run.inlinePresentationIntent?.contains(.inlineHTML) == true && String(text[run.range].characters).contains("<img")
     }
 
     private mutating func closeLink() {

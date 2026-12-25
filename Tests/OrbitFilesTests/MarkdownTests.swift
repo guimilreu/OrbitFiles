@@ -28,6 +28,12 @@ struct MarkdownTests {
         #expect(Markdown.html(from: "[![CI](a.svg)](http://b.c) ok").contains("<a href=\"http://b.c\"><img src=\"a.svg\" alt=\"CI\"></a>"))
     }
 
+    @Test func aNewLineIsANewLine() {
+        #expect(Markdown.html(from: "**a** - b\n**c** - d") == "<p><strong>a</strong> - b<br> <strong>c</strong> - d</p>")
+        #expect(Markdown.html(from: "a<br>\nb") == "<p>a<br> b</p>")
+        #expect(!Markdown.html(from: "[![a](a.svg)](http://b.c)\n[![d](d.svg)](http://e.f)\n![g](g.svg)").contains("<br>"))
+    }
+
     @Test func frontMatterIsNotText() {
         #expect(Markdown.html(from: "---\na: 1\ntags:\n  - x\n  - y\n---\nb") == "<dl class=\"properties\"><div><dt>a</dt><dd>1</dd></div><div><dt>tags</dt><dd>x, y</dd></div></dl><p>b</p>")
         #expect(Markdown.html(from: "---\n\nplain text\n\n---\n").contains("plain text"))

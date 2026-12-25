@@ -122,6 +122,7 @@ function dressAlerts(scope) {
     if (!mark) continue
     const kind = mark[1].toLowerCase()
     text.data = text.data.slice(mark[0].length)
+    if (!text.data && text.nextSibling?.nodeName === 'BR') text.nextSibling.remove()
     if (!first.textContent.trim() && !first.querySelector('img')) first.remove()
     const box = make('div', `alert ${kind}`)
     const icon = make('i')
